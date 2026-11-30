@@ -20,11 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,29 +92,27 @@ internal fun ExploreScreen(
     val sections: @Composable () -> Unit = { ExploreSections(showVenues) { showVenues = it } }
     MaterialTheme(colorScheme = exploreColors()) {
         Surface(Modifier.fillMaxSize()) {
-            Column {
-                ExploreHeader(avatar)
-                sectionState.SaveableStateProvider(showVenues) {
-                    if (showVenues) {
-                        VenueListScreen(onVenueClick, sections)
-                    } else {
-                        ExploreContent(
-                            state = state,
-                            onQueryChange = viewModel::changeQuery,
-                            onCategorySelect = viewModel::selectCategory,
-                            onClearFilters = viewModel::clearFilters,
-                            onRefresh = viewModel::refresh,
-                            onEventClick = onEventClick,
-                            sections = sections,
-                            onFavoritesClick = onFavoritesClick,
-                            favoriteAction = { event ->
-                                val selected = event.id in favorites.ids
-                                ExploreFavoriteButton(selected, favorites.canChange(event.id)) {
-                                    onFavoriteChange(event, !selected)
-                                }
+            sectionState.SaveableStateProvider(showVenues) {
+                if (showVenues) {
+                    VenueListScreen(onVenueClick, sections, header = { ExploreHeader(avatar) })
+                } else {
+                    ExploreContent(
+                        state = state,
+                        onQueryChange = viewModel::changeQuery,
+                        onCategorySelect = viewModel::selectCategory,
+                        onClearFilters = viewModel::clearFilters,
+                        onRefresh = viewModel::refresh,
+                        onEventClick = onEventClick,
+                        sections = sections,
+                        header = { ExploreHeader(avatar) },
+                        onFavoritesClick = onFavoritesClick,
+                        favoriteAction = { event ->
+                            val selected = event.id in favorites.ids
+                            ExploreFavoriteButton(selected, favorites.canChange(event.id)) {
+                                onFavoriteChange(event, !selected)
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }
@@ -125,13 +124,11 @@ private fun CategoryTile(
     label: String,
     icon: Int,
     selected: Boolean,
-    enabled: Boolean = true,
-    opensMenu: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
-    val labelColor = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.62f)
-    val iconBackground = if (enabled) colors.onPrimaryContainer else colors.onSurfaceVariant
+    val labelColor = colors.onSurface
+    val iconBackground = colors.onPrimaryContainer
     Surface(
         shape = CircleShape,
         color = if (selected) colors.surfaceContainerHigh else colors.surface,
@@ -139,8 +136,7 @@ private fun CategoryTile(
         shadowElevation = 2.dp
     ) {
         Row(
-            Modifier.selectable(selected, enabled = enabled,
-                role = if (opensMenu) Role.Button else Role.RadioButton, onClick = onClick)
+            Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
                 .heightIn(min = 48.dp).padding(start = 6.dp, end = 7.dp, top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -177,107 +173,74 @@ internal fun ExploreContent(
     onEventClick: (Long) -> Unit,
     sections: @Composable () -> Unit,
     onFavoritesClick: (() -> Unit)? = null,
-    favoriteAction: (@Composable (Event) -> Unit)? = null
+    favoriteAction: (@Composable (Event) -> Unit)? = null,
+    header: @Composable () -> Unit = {}
 ) {
+    val horizontal = useHorizontalCatalogLayout()
     val filters = state.filters
     val content = state.content
     val events = content?.events
-    val downloadedAt = content?.downloadedAt
+    val ageNotice = content?.ageNotice
     ExplorePullToRefresh(
         onRefresh = onRefresh,
         isLoading = state.isLoading,
-        hasScrollableContent = !events.isNullOrEmpty() || state.isLoading
-    ) {
-        ExploreSearch(filters.query, onQueryChange, stringResource(R.string.catalog_search), inlineHint = true)
-        sections()
-        val categories = content?.categories.orEmpty()
-        val music = categories.firstOrNull { categoryIcon(it.name) == R.drawable.ic_category_music }
-        val food = categories.firstOrNull { categoryIcon(it.name) == R.drawable.ic_category_food }
-        val remaining = categories.filter { it.id != music?.id && it.id != food?.id }
-        val extraSelection = remaining.firstOrNull { it.id == filters.categoryId }
-        var showFilters by rememberSaveable { mutableStateOf(false) }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup().padding(top = 5.dp, bottom = 4.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            item {
-                CategoryTile(stringResource(R.string.catalog_all_categories),
-                    R.drawable.ic_category_all, filters.categoryId == null) {
-                    filters.categoryId?.let(onCategorySelect)
-                }
-            }
-            item {
-                CategoryTile(stringResource(R.string.catalog_music), R.drawable.ic_category_music,
-                    music != null && filters.categoryId == music.id, enabled = music != null) {
-                    music?.let { onCategorySelect(it.id) }
-                }
-            }
-            item {
-                CategoryTile(stringResource(R.string.catalog_food), R.drawable.ic_category_food,
-                    food != null && filters.categoryId == food.id, enabled = food != null) {
-                    food?.let { onCategorySelect(it.id) }
-                }
-            }
-            item {
-                Box {
-                    val label = if (extraSelection == null) stringResource(R.string.catalog_more_filters)
-                    else stringResource(R.string.catalog_active_more_filters, extraSelection.name)
-                    CategoryTile(label, R.drawable.ic_catalog_filters, extraSelection != null,
-                        enabled = remaining.isNotEmpty() || filters.isActive, opensMenu = true) {
-                        showFilters = true
-                    }
-                    DropdownMenu(expanded = showFilters, onDismissRequest = { showFilters = false }) {
-                        remaining.forEach { category ->
-                            val selected = category.id == filters.categoryId
-                            DropdownMenuItem(
-                                text = { Text(category.name) },
-                                leadingIcon = { Icon(painterResource(categoryIcon(category.name)), null) },
-                                trailingIcon = if (selected) {
-                                    { Icon(painterResource(R.drawable.ic_session_check), null) }
-                                } else null,
-                                onClick = {
-                                    onCategorySelect(category.id)
-                                    showFilters = false
-                                }
-                            )
+        hasScrollableContent = !events.isNullOrEmpty() || state.isLoading,
+        header = {
+            header()
+            ExploreSearch(filters.query, onQueryChange, stringResource(R.string.catalog_search), inlineHint = true)
+            val categories = content?.categories.orEmpty()
+            if (!horizontal) sections()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (horizontal) sections()
+                LazyRow(
+                    modifier = Modifier.weight(1f).selectableGroup().padding(top = 5.dp, bottom = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    item {
+                        CategoryTile(stringResource(R.string.catalog_all_categories),
+                            R.drawable.ic_category_all, filters.categoryId == null) {
+                            filters.categoryId?.let(onCategorySelect)
                         }
-                        if (filters.isActive) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.catalog_clear_filters)) },
-                                onClick = {
-                                    onClearFilters()
-                                    showFilters = false
-                                })
+                    }
+                    items(categories, key = { it.id }) { category ->
+                        CategoryTile(
+                            category.name,
+                            categoryIcon(category.name),
+                            filters.categoryId == category.id
+                        ) {
+                            onCategorySelect(category.id)
                         }
                     }
                 }
             }
-        }
-        if (events != null && downloadedAt != null) {
-            CachedDataNotice(
-                cachedCatalogNotice(downloadedAt),
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-        }
-        if (state.isLoading && !events.isNullOrEmpty()) {
-            val loadingLabel = stringResource(R.string.catalog_loading)
-            LinearProgressIndicator(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    .semantics { contentDescription = loadingLabel }
-            )
-        }
-        if (state.hasError && events != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.errorContainer
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(stringResource(R.string.catalog_refresh_error))
-                    Button(onClick = onRefresh) { Text(stringResource(R.string.retry)) }
+            if (events != null && ageNotice != null) {
+                CachedDataNotice(
+                    cachedCatalogNotice(ageNotice.asOf),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+            if (state.isLoading && !events.isNullOrEmpty()) {
+                val loadingLabel = stringResource(R.string.catalog_loading)
+                LinearProgressIndicator(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .semantics { contentDescription = loadingLabel }
+                )
+            }
+            if (state.hasError && events != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(stringResource(R.string.catalog_refresh_error))
+                        Button(onClick = onRefresh) { Text(stringResource(R.string.retry)) }
+                    }
                 }
             }
         }
+    ) { hiddenHeaderHeight ->
         when {
             state.isLoading && events.isNullOrEmpty() -> CatalogSkeleton(Modifier.weight(1f))
             state.hasError && events == null -> {
@@ -313,21 +276,24 @@ internal fun ExploreContent(
                 )
             }
             !events.isNullOrEmpty() -> key(filters) {
-                val listState = rememberLazyListState()
+                val gridState = rememberLazyGridState()
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val spacing = 8.dp
                     val density = LocalDensity.current
                     val minimumHeight = with(density) { 55.dp + 68.sp.toDp() }
                     val fittedHeight = with(density) {
-                        // Round the padding and gap separately, as LazyColumn does.
-                        val available = constraints.maxHeight - 4 * spacing.roundToPx()
+                        // Round the padding and gap separately, as the grid does.
+                        val viewportHeight = constraints.maxHeight - if (horizontal) 0 else hiddenHeaderHeight()
+                        val available = viewportHeight - 4 * spacing.roundToPx()
                         // Round up so the fourth card begins beyond the viewport.
                         ((available.coerceAtLeast(0) + 2) / 3).toDp()
                     }
                     val cardHeight = fittedHeight.coerceAtLeast(minimumHeight)
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (horizontal) 2 else 1),
                         modifier = Modifier.fillMaxSize(),
-                        state = listState,
+                        state = gridState,
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = spacing),
                         verticalArrangement = Arrangement.spacedBy(spacing)
                     ) {

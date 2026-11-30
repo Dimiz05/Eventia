@@ -69,7 +69,9 @@ class ExploreFlowTest {
         viewModel.refresh()
         assertTrue(viewModel.state.value.isLoading)
         assertSame(previous, viewModel.state.value.content)
-        repository.requests.receive().result.completeExceptionally(IOException())
+        val refresh = repository.requests.receive()
+        assertTrue(refresh.refresh)
+        refresh.result.completeExceptionally(IOException())
         val failed = viewModel.state.first { !it.isLoading }
         assertTrue(failed.hasError)
         assertSame(previous, failed.content)
@@ -95,17 +97,16 @@ class ExploreFlowTest {
         reconnects.send(Unit)
         initial.finished.await()
         val download = repository.requests.receive()
-        assertEquals(ExploreFilters(), download.filters)
+        assertEquals(initial.filters, download.filters)
+        assertTrue(download.refresh)
 
         viewModel.selectCategory(7)
         download.finished.await()
         val restartedDownload = repository.requests.receive()
-        assertEquals(ExploreFilters(), restartedDownload.filters)
+        assertEquals(ExploreFilters("Compose", 7), restartedDownload.filters)
+        assertTrue(restartedDownload.refresh)
         restartedDownload.result.complete(emptyList())
-        val filtered = repository.requests.receive()
-        assertEquals(ExploreFilters("Compose", 7), filtered.filters)
-        filtered.result.complete(emptyList())
-        assertEquals(filtered.filters, viewModel.state.first { !it.isLoading }.filters)
+        assertEquals(restartedDownload.filters, viewModel.state.first { !it.isLoading }.filters)
         reconnects.close()
     }
 
@@ -122,18 +123,18 @@ class ExploreFlowTest {
     private class PendingCatalog : CatalogRepository {
         val requests = Channel<PendingRequest>(Channel.UNLIMITED)
 
-        override suspend fun loadEvents(query: String?, categoryId: Long?): CatalogEvents =
-            CatalogEvents.Remote(getEvents(query, categoryId))
-
-        override suspend fun getEvents(query: String?, categoryId: Long?): List<Event> {
-            val request = PendingRequest(ExploreFilters(query.orEmpty(), categoryId))
+        override suspend fun loadEvents(query: String?, categoryId: Long?, refresh: Boolean): CatalogEvents {
+            val request = PendingRequest(ExploreFilters(query.orEmpty(), categoryId), refresh)
             return try {
                 requests.send(request)
-                request.result.await()
+                CatalogEvents(request.result.await())
             } finally {
                 request.finished.complete(Unit)
             }
         }
+
+        override suspend fun getEvents(query: String?, categoryId: Long?): List<Event> =
+            error("Explore must load through the catalog")
 
         override suspend fun getEvent(id: Long, authenticated: Boolean, allowSaved: Boolean): Event =
             error("Unexpected detail request")
@@ -143,7 +144,7 @@ class ExploreFlowTest {
             error("Event search must not fetch venue events")
     }
 
-    private class PendingRequest(val filters: ExploreFilters) {
+    private class PendingRequest(val filters: ExploreFilters, val refresh: Boolean) {
         val result = CompletableDeferred<List<Event>>()
         val finished = CompletableDeferred<Unit>()
     }

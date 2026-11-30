@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.eventia.data.connectivity.CatalogConnectivity
 import com.example.eventia.domain.model.Category
 import com.example.eventia.domain.model.Event
-import com.example.eventia.repositories.CatalogEvents
 import com.example.eventia.repositories.CatalogRepository
 import com.example.eventia.repositories.CategoryRepository
 import com.google.gson.JsonParseException
@@ -37,9 +36,11 @@ data class ExploreUiState(
     data class Content(
         val categories: List<Category>,
         val events: List<Event>?,
-        val downloadedAt: Instant? = null
+        val ageNotice: CatalogAgeNotice? = null
     )
 }
+
+data class CatalogAgeNotice(val asOf: Instant)
 
 @HiltViewModel
 class ExploreViewModel @Inject constructor(
@@ -53,12 +54,11 @@ class ExploreViewModel @Inject constructor(
     )
     val state = mutableState.asStateFlow()
     private var request: Job? = null
-    private var catalogRefreshPending = false
+    private var refreshRequested = false
 
     init {
         viewModelScope.launch {
             connectivity.reconnects().collect {
-                catalogRefreshPending = true
                 load(reloadCatalog = true)
             }
         }
@@ -98,13 +98,14 @@ class ExploreViewModel @Inject constructor(
     }
 
     private fun load(reloadCatalog: Boolean, waitForInput: Boolean = false) {
+        if (reloadCatalog) refreshRequested = true
         request?.cancel()
         val current = state.value.copy(isLoading = true, hasError = false)
         mutableState.value = current
         request = viewModelScope.launch {
             if (waitForInput) delay(SEARCH_DELAY_MS)
             val content = try {
-                fetchContent(current, reloadCatalog || catalogRefreshPending)
+                fetchContent(current, refreshRequested)
             } catch (_: IOException) {
                 null
             } catch (_: HttpException) {
@@ -117,6 +118,7 @@ class ExploreViewModel @Inject constructor(
                 null
             }
             ensureActive()
+            refreshRequested = false
             mutableState.value = current.copy(
                 content = content ?: current.content,
                 isLoading = false,
@@ -126,36 +128,18 @@ class ExploreViewModel @Inject constructor(
     }
 
     private suspend fun fetchContent(current: ExploreUiState, reloadCatalog: Boolean): ExploreUiState.Content {
-        val previousRemote = current.content?.takeIf { !reloadCatalog && it.downloadedAt == null }
         val filters = current.filters
-        val query = filters.query.trim().ifEmpty { null }
-        val unfiltered = query == null && filters.categoryId == null
-        if (catalogRefreshPending && !unfiltered) {
-            refreshCatalogCache()
-        }
-        val result = catalog.loadEvents(query, filters.categoryId)
-        if (unfiltered && result is CatalogEvents.Remote) {
-            catalogRefreshPending = false
-        }
+        val result = catalog.loadEvents(filters.query, filters.categoryId, refresh = reloadCatalog)
         val now = Instant.now()
         val events = result.events.filter { it.startsAt.toInstant().isAfter(now) }
-        return when (result) {
-            is CatalogEvents.Remote -> ExploreUiState.Content(
-                previousRemote?.categories ?: categories.getCategories(),
-                events
-            )
-            is CatalogEvents.Cached -> ExploreUiState.Content(
-                result.categories,
-                events,
-                result.downloadedAt
-            )
-        }
-    }
-
-    private suspend fun refreshCatalogCache() {
-        if (catalog.loadEvents(null, null) is CatalogEvents.Remote) {
-            catalogRefreshPending = false
-        }
+        val previousCategories = current.content
+            ?.takeIf { !reloadCatalog && it.ageNotice == null }
+            ?.categories
+        return ExploreUiState.Content(
+            result.availableCategories ?: previousCategories ?: categories.getCategories(),
+            events,
+            result.lastUpdatedAt?.let(::CatalogAgeNotice)
+        )
     }
 
     private companion object {

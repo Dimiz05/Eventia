@@ -262,7 +262,7 @@ private fun EventDetails(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         EventHeading(event)
-                        HorizontalDivider(color = Sage.copy(alpha = 0.54f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.54f))
                         EventDescription(event)
                         EventLocation(event, point, onVenueClick, openDirections)
                     }
@@ -279,12 +279,12 @@ private fun EventHeading(event: Event) {
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ExploreBadge(event.category.name, containerColor = PaleSage, contentColor = Sage)
+            ExploreBadge(event.category.name, containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.primary)
             Text(
                 event.title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = Sage
+                color = MaterialTheme.colorScheme.primary
             )
         }
         EventDateBadge(event)
@@ -339,17 +339,17 @@ private fun EventLocation(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Icon(painterResource(R.drawable.ic_catalog_pin), null, Modifier.size(24.dp), tint = Sage)
+            Icon(painterResource(R.drawable.ic_catalog_pin), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
                 Text(event.venue.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 if (event.venue.address.isNotBlank()) {
-                    Text(event.venue.address, style = MaterialTheme.typography.bodyMedium, color = MutedInk)
+                    Text(event.venue.address, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(
                 painterResource(R.drawable.ic_back), null,
                 Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
-                tint = Sage
+                tint = MaterialTheme.colorScheme.primary
             )
         }
         DetailLocationMap(event.venue, point, Modifier.fillMaxWidth().height(124.dp).clip(RoundedCornerShape(16.dp)))
@@ -358,7 +358,7 @@ private fun EventLocation(
             enabled = point != null,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, Sage.copy(alpha = if (point != null) 1f else 0.38f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = if (point != null) 1f else 0.38f))
         ) {
             Text(stringResource(R.string.venue_directions), fontWeight = FontWeight.SemiBold)
         }
@@ -378,7 +378,7 @@ private fun EventAttendanceBar(
     val panelBorder = colors.outlineVariant
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = EventSurface,
+        color = colors.surface,
         shape = RoundedCornerShape(topStart = radius, topEnd = radius)
     ) {
         Column(Modifier.fillMaxWidth().drawWithCache {
@@ -401,7 +401,7 @@ private fun EventAttendanceBar(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics {
                         liveRegion = LiveRegionMode.Polite
                     },
-                    color = Sage,
+                    color = colors.primary,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }

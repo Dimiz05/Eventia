@@ -25,41 +25,43 @@ class RemoteCatalogRepository @Inject constructor(
     override suspend fun getEvents(query: String?, categoryId: Long?): List<Event> =
         api.getEvents(query, categoryId).map(EventDto::toDomain)
 
-    override suspend fun loadEvents(query: String?, categoryId: Long?): CatalogEvents {
+    override suspend fun loadEvents(query: String?, categoryId: Long?, refresh: Boolean): CatalogEvents {
         val search = query?.trim()?.takeIf(String::isNotEmpty)
+        val downloadFullCatalog = refresh || (search == null && categoryId == null)
         val events = try {
-            getEvents(search, categoryId)
+            // Apply the title rule here so search results match the Room fallback.
+            getEvents(categoryId = if (downloadFullCatalog) null else categoryId)
         } catch (error: IOException) {
             return loadCachedEvents(search, categoryId) ?: throw error
         } catch (error: HttpException) {
             if (error.code() !in 500..599) throw error
             return loadCachedEvents(search, categoryId) ?: throw error
         }
-        if (search == null && categoryId == null) {
+        if (downloadFullCatalog) {
             val downloadedAtMillis = System.currentTimeMillis()
             cache.replaceAll(
                 events.map { CachedEventEntity(it.id, StoredEvent.from(it)) },
                 downloadedAtMillis
             )
         }
-        return CatalogEvents.Remote(events)
+        return CatalogEvents(filterEvents(events, search, categoryId))
     }
 
-    private suspend fun loadCachedEvents(query: String?, categoryId: Long?): CatalogEvents.Cached? {
+    private suspend fun loadCachedEvents(query: String?, categoryId: Long?): CatalogEvents? {
         val snapshot = cache.getSnapshot() ?: return null
         val events = snapshot.events.map { it.details.toDomain(it.id) }
-        val matches = events.filter { event ->
-            (categoryId == null || event.category.id == categoryId) &&
-                (query == null || event.title.contains(query, ignoreCase = true) ||
-                    event.summary.contains(query, ignoreCase = true) ||
-                    event.description?.contains(query, ignoreCase = true) == true)
-        }
-        return CatalogEvents.Cached(
-            matches,
+        return CatalogEvents(
+            filterEvents(events, query, categoryId),
             events.map(Event::category).distinctBy(Category::id),
             Instant.ofEpochMilli(snapshot.downloadedAtMillis)
         )
     }
+
+    private fun filterEvents(events: List<Event>, query: String?, categoryId: Long?): List<Event> =
+        events.filter { event ->
+            (categoryId == null || event.category.id == categoryId) &&
+                (query == null || event.title.contains(query, ignoreCase = true))
+        }
 
     override suspend fun getEvent(id: Long, authenticated: Boolean, allowSaved: Boolean): Event {
         val authorization = if (authenticated) {

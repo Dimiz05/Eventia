@@ -19,6 +19,7 @@ import java.io.IOException
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -70,16 +71,19 @@ class FavoritesPersistenceTest {
                 assertNull(cache.getSnapshot())
 
                 val networkAvailable = AtomicBoolean(false)
+                val responseBody = AtomicReference("[]")
+                val lastQuery = AtomicReference<String?>()
                 val api = Retrofit.Builder()
                     .baseUrl("https://example.invalid/")
                     .client(OkHttpClient.Builder().addInterceptor { chain ->
                         if (!networkAvailable.get()) throw IOException()
+                        lastQuery.set(chain.request().url.query)
                         Response.Builder()
                             .request(chain.request())
                             .protocol(Protocol.HTTP_1_1)
                             .code(200)
                             .message("OK")
-                            .body("[]".toResponseBody("application/json".toMediaType()))
+                            .body(responseBody.get().toResponseBody("application/json".toMediaType()))
                             .build()
                     }.build())
                     .addConverterFactory(GsonConverterFactory.create())
@@ -96,14 +100,28 @@ class FavoritesPersistenceTest {
                 assertEquals(downloadedAt.toEpochMilli(), snapshot.downloadedAtMillis)
 
                 networkAvailable.set(true)
-                assertEquals(CatalogEvents.Remote(emptyList()), catalog.loadEvents(event.title, null))
-                assertEquals(CatalogEvents.Remote(emptyList()), catalog.loadEvents(null, event.category.id))
+                assertEquals(CatalogEvents(emptyList()), catalog.loadEvents(event.title, null))
+                assertEquals(CatalogEvents(emptyList()), catalog.loadEvents(null, event.category.id))
+                assertEquals(snapshot, cache.getSnapshot())
+
+                responseBody.set("""
+                    [
+                      {"id":21,"title":"Compose","summary":"","startsAt":"2027-12-01T18:00:00-04:00",
+                       "category":{"id":7,"name":"Tecnología"},"venue":{"id":10,"name":"Maker","address":"Calle Tadeo"}},
+                      {"id":22,"title":"Android","summary":"Compose","startsAt":"2027-12-01T18:00:00-04:00",
+                       "category":{"id":7,"name":"Tecnología"},"venue":{"id":10,"name":"Maker","address":"Calle Tadeo"}},
+                      {"id":23,"title":"Compose","summary":"","startsAt":"2027-12-01T18:00:00-04:00",
+                       "category":{"id":8,"name":"Arte"},"venue":{"id":10,"name":"Maker","address":"Calle Tadeo"}}
+                    ]
+                """.trimIndent())
+                assertEquals(listOf(21L), catalog.loadEvents("compose", 7).events.map(Event::id))
                 assertEquals(snapshot, cache.getSnapshot())
 
                 networkAvailable.set(false)
                 assertEquals(event, catalog.getEvent(event.id))
-                val offline = CatalogEvents.Cached(listOf(event), listOf(event.category), downloadedAt)
+                val offline = CatalogEvents(listOf(event), listOf(event.category), downloadedAt)
                 assertEquals(offline, catalog.loadEvents(event.title.lowercase(), event.category.id))
+                assertEquals(offline.copy(events = emptyList()), catalog.loadEvents(event.summary, event.category.id))
                 assertEquals(offline.copy(events = emptyList()), catalog.loadEvents(event.venue.address, null))
                 assertEquals(snapshot, cache.getSnapshot())
 
@@ -113,15 +131,25 @@ class FavoritesPersistenceTest {
                 assertEquals(listOf(event), favorites.observeFavorites().first())
 
                 networkAvailable.set(true)
+                assertEquals(listOf(21L), catalog.loadEvents("compose", 7, refresh = true).events.map(Event::id))
+                assertNull(lastQuery.get())
+                val refreshed = requireNotNull(cache.getSnapshot())
+                networkAvailable.set(false)
+                assertEquals(listOf(21L), catalog.loadEvents("compose", 7).events.map(Event::id))
+                assertEquals(setOf(21L, 22L, 23L), catalog.loadEvents(null, null).events.map(Event::id).toSet())
+                assertEquals(refreshed, cache.getSnapshot())
+
+                networkAvailable.set(true)
+                responseBody.set("[]")
                 val beforeDownload = System.currentTimeMillis()
-                assertEquals(CatalogEvents.Remote(emptyList()), catalog.loadEvents(null, null))
+                assertEquals(CatalogEvents(emptyList()), catalog.loadEvents(event.title, event.category.id, refresh = true))
                 val emptyDownload = requireNotNull(cache.getSnapshot())
 
                 assertTrue(emptyDownload.events.isEmpty())
                 assertTrue(emptyDownload.downloadedAtMillis in beforeDownload..System.currentTimeMillis())
                 networkAvailable.set(false)
                 assertEquals(
-                    CatalogEvents.Cached(
+                    CatalogEvents(
                         emptyList(),
                         emptyList(),
                         Instant.ofEpochMilli(emptyDownload.downloadedAtMillis)

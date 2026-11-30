@@ -11,9 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -53,15 +54,17 @@ import com.example.eventia.ui.screens.explore.ExplorePullToRefresh
 import com.example.eventia.ui.screens.explore.ExploreSearch
 import com.example.eventia.ui.screens.explore.ExploreSections
 import com.example.eventia.ui.screens.explore.panoramicCaptionScrim
+import com.example.eventia.ui.screens.explore.useHorizontalCatalogLayout
 
 @Composable
 internal fun VenueListScreen(
     onVenueClick: (Long) -> Unit,
     sections: @Composable () -> Unit,
-    viewModel: VenueListViewModel = hiltViewModel()
+    viewModel: VenueListViewModel = hiltViewModel(),
+    header: @Composable () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    VenueListContent(state, viewModel::changeQuery, viewModel::refresh, onVenueClick, sections)
+    VenueListContent(state, viewModel::changeQuery, viewModel::refresh, onVenueClick, sections, header)
 }
 
 @Composable
@@ -70,55 +73,52 @@ internal fun VenueListContent(
     onQueryChange: (String) -> Unit,
     onRefresh: () -> Unit,
     onVenueClick: (Long) -> Unit,
-    sections: @Composable () -> Unit
+    sections: @Composable () -> Unit,
+    header: @Composable () -> Unit = {}
 ) {
+    val horizontal = useHorizontalCatalogLayout()
     val venues = state.venues
     val matches = state.matches
     ExplorePullToRefresh(
         onRefresh = onRefresh,
         isLoading = state.isLoading,
-        hasScrollableContent = matches.isNotEmpty()
-    ) {
-        ExploreSearch(
-            state.query,
-            onQueryChange,
-            stringResource(R.string.venue_search),
-            inlineHint = true
-        )
-        sections()
-        if (venues != null) {
-            if (state.hasError) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text(stringResource(R.string.venue_list_refresh_error))
-                    TextButton(onClick = onRefresh, enabled = !state.isLoading) {
-                        Text(stringResource(R.string.retry))
+        hasScrollableContent = matches.isNotEmpty(),
+        header = {
+            header()
+            ExploreSearch(
+                state.query,
+                onQueryChange,
+                stringResource(R.string.venue_search),
+                inlineHint = true
+            )
+            if (horizontal) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    sections()
+                    if (!venues.isNullOrEmpty()) VenueAvailability(matches.size)
+                }
+            } else {
+                sections()
+                if (!venues.isNullOrEmpty()) VenueAvailability(matches.size)
+            }
+            if (venues != null) {
+                if (state.hasError) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Text(stringResource(R.string.venue_list_refresh_error))
+                        TextButton(onClick = onRefresh, enabled = !state.isLoading) {
+                            Text(stringResource(R.string.retry))
+                        }
                     }
                 }
-            }
-            if (state.isLoading) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
-            }
-            if (venues.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        stringResource(R.string.venue_list_heading),
-                        Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val colors = MaterialTheme.colorScheme
-                    ExploreBadge(
-                        stringResource(R.string.venue_list_count, matches.size),
-                        containerColor = colors.primaryContainer,
-                        contentColor = colors.onPrimaryContainer
-                    )
+                if (state.isLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 }
             }
         }
+    ) { hiddenHeaderHeight ->
         when {
             venues == null && state.isLoading -> LoadingScreen(stringResource(R.string.venue_list_loading))
             venues == null -> ScreenMessage(
@@ -134,18 +134,21 @@ internal fun VenueListContent(
                 onAction = { onQueryChange("") }
             )
             else -> key(state.query.trim()) {
-                val listState = rememberLazyListState()
+                val gridState = rememberLazyGridState()
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val spacing = 12.dp
                     val density = LocalDensity.current
                     val pairHeight = with(density) {
-                        ((constraints.maxHeight - 3 * spacing.roundToPx()) / 2).toDp()
+                        val viewportHeight = constraints.maxHeight - if (horizontal) 0 else hiddenHeaderHeight()
+                        ((viewportHeight - 3 * spacing.roundToPx()) / 2).toDp()
                     }
                     val cardHeight = pairHeight.coerceAtLeast(with(density) { 48.dp + 76.sp.toDp() })
                     val multiline = cardHeight >= with(density) { 48.dp + 124.sp.toDp() }
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (horizontal) 2 else 1),
                         modifier = Modifier.fillMaxSize(),
-                        state = listState,
+                        state = gridState,
+                        horizontalArrangement = Arrangement.spacedBy(spacing),
                         contentPadding = PaddingValues(spacing),
                         verticalArrangement = Arrangement.spacedBy(spacing)
                     ) {
@@ -156,6 +159,28 @@ internal fun VenueListContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VenueAvailability(count: Int) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            stringResource(R.string.venue_list_heading),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        ExploreBadge(
+            stringResource(R.string.venue_list_count, count),
+            containerColor = colors.primaryContainer,
+            contentColor = colors.onPrimaryContainer
+        )
     }
 }
 

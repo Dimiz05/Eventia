@@ -481,7 +481,8 @@ class SessionFlowTest {
         }
 
         override suspend fun getEvents(query: String?, categoryId: Long?) = error("Unexpected catalog request")
-        override suspend fun loadEvents(query: String?, categoryId: Long?) = error("Unexpected catalog request")
+        override suspend fun loadEvents(query: String?, categoryId: Long?, refresh: Boolean) =
+            error("Unexpected catalog request")
         override suspend fun getVenues() = error("Unexpected venues request")
         override suspend fun getVenue(id: Long) = error("Unexpected venue request")
         override suspend fun getVenueEvents(id: Long) = error("Unexpected venue events request")
