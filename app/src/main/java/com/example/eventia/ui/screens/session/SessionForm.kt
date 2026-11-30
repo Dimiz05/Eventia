@@ -83,12 +83,26 @@ fun SessionForm(
 @Preview(name = "Sign in, dark", showBackground = true, widthDp = 393, heightDp = 800, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun SignInPreview() {
-    EventiaTheme { SessionForm(SessionUiState.Form(), { _, _, _ -> }, {}, {}, {}) }
+    EventiaTheme {
+        SessionForm(
+            SessionUiState.Form(),
+            { _, _, _ -> },
+            {}, {},
+            {}
+        )
+    }
 }
 
 @Preview(name = "Create account", showBackground = true, widthDp = 393, heightDp = 800)
 @Preview(name = "Create account, small", showBackground = true, widthDp = 320, heightDp = 640)
 @Composable
 private fun RegistrationPreview() {
-    EventiaTheme { SessionForm(SessionUiState.Form(registering = true), { _, _, _ -> }, {}, {}, {}) }
+    EventiaTheme {
+        SessionForm(
+            SessionUiState.Form(registering = true),
+            { _, _, _ -> },
+            {}, {},
+            {}
+        )
+    }
 }

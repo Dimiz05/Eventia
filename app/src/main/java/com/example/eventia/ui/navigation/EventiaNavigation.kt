@@ -1,11 +1,19 @@
 package com.example.eventia.ui.navigation
 
+
 import androidx.activity.compose.LocalActivity
 import androidx.core.view.WindowCompat
-import androidx.compose.runtime.DisposableEffect
-
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +27,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -35,10 +45,19 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -58,8 +77,10 @@ import com.example.eventia.ui.screens.favorites.FavoritesScreen
 import com.example.eventia.ui.screens.favorites.FavoritesViewModel
 import com.example.eventia.ui.screens.map.MapScreen
 import com.example.eventia.ui.screens.profile.ProfileRoute
+import com.example.eventia.ui.screens.profile.usePortraitProfileCover
 import com.example.eventia.ui.screens.session.SessionUiState
 import com.example.eventia.ui.screens.venue.VenueDetailScreen
+import com.example.eventia.ui.theme.EventiaTheme
 import kotlinx.coroutines.flow.Flow
 
 private enum class Tab(val route: String, val title: Int, val icon: Int, val filledIcon: Int) {
@@ -93,7 +114,9 @@ fun EventiaNavigation(
     onEventReturnHandled: (Long) -> Unit,
     onEventSignIn: (Long) -> Unit,
     onEventSessionExpired: (Long) -> Unit,
-    onAttendanceChanged: () -> Unit
+    onAttendanceChanged: () -> Unit,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit
 ) {
     val controller = rememberNavController()
     val session by rememberUpdatedState(currentSession)
@@ -132,18 +155,19 @@ fun EventiaNavigation(
     val route = entry?.destination?.route
     val selectedTab = Tab.entries.firstOrNull { it.route == route } ?: Tab.Explore
     val detail = DetailDestination.entries.firstOrNull { it.pattern == route }
-    val isProfile = route == Tab.Profile.route
+    val configuration = LocalConfiguration.current
+    val showRail = detail == null &&
+        configuration.screenWidthDp >= 480 && configuration.screenHeightDp < 480
+    val hasPortraitProfileCover = route == Tab.Profile.route && usePortraitProfileCover()
     val window = LocalActivity.current?.window
-    DisposableEffect(window, isProfile) {
-        if (window != null && isProfile) {
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            val previous = controller.isAppearanceLightStatusBars
-            controller.isAppearanceLightStatusBars = false
-            onDispose { controller.isAppearanceLightStatusBars = previous }
-        } else {
-            onDispose { }
+    SideEffect {
+        if (window != null) {
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
+                !darkTheme && !hasPortraitProfileCover
         }
     }
+    val horizontalSafeArea = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+    val contentInsets = ScaffoldDefaults.contentWindowInsets.union(horizontalSafeArea)
     val openTab: (Tab) -> Unit = { tab ->
         if (route != tab.route) {
             controller.navigate(tab.route) {
@@ -176,81 +200,145 @@ fun EventiaNavigation(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = if (detail != null || isProfile) {
-            ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+        contentWindowInsets = if (detail != null || hasPortraitProfileCover) {
+            contentInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
         } else {
-            ScaffoldDefaults.contentWindowInsets
+            contentInsets
         },
         bottomBar = {
-            if (detail == null || connectionNotice != null) {
-                Column(Modifier.navigationBarsPadding()) {
-                    if (detail == null) FloatingTabBar(selectedTab, openTab)
+            if ((detail == null && !showRail) || connectionNotice != null) {
+                Column(Modifier.navigationBarsPadding().windowInsetsPadding(horizontalSafeArea)) {
+                    if (detail == null && !showRail) FloatingTabBar(selectedTab, openTab)
                     connectionNotice?.let { ConnectionBanner(it) }
                 }
             }
         }
     ) { padding ->
-        NavHost(controller, Tab.Explore.route, modifier = Modifier.padding(padding)) {
-            composable(Tab.Explore.route) {
-                ExploreScreen(
-                    onEventClick = openEvent,
-                    onVenueClick = openVenue,
-                    avatar = avatar,
-                    favorites = favorites,
-                    onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
-                )
+        Row(Modifier.fillMaxSize().padding(padding)) {
+            if (showRail) {
+                EventiaTabRail(selectedTab, openTab, Modifier.consumeWindowInsets(padding), padding)
             }
-            composable(Tab.Map.route) {
-                MapScreen(onEventClick = openEvent, avatar = avatar, favoriteAction = { event ->
-                    val selected = event.id in favorites.ids
-                    FavoriteButton(selected, favorites.canChange(event.id)) {
-                        favoritesViewModel.changeFavorite(event, !selected, offerUndo = selected)
-                    }
-                })
-            }
-            composable(Tab.Profile.route) {
-                ProfileRoute(session, onRetryAccount, onSignIn, onSignOut, openEvent, onProfileSessionExpired)
-            }
-            composable(Tab.Favorites.route) {
-                FavoritesScreen(
-                    state = favorites,
-                    onEventClick = openEvent,
-                    onRemove = { favoritesViewModel.changeFavorite(it, save = false, offerUndo = true) },
-                    onRetry = favoritesViewModel::retry,
-                    avatar = avatar,
-                    onExplore = { openTab(Tab.Explore) }
-                )
-            }
-            DetailDestination.entries.forEach { destination ->
-                composable(
-                    route = destination.pattern,
-                    arguments = listOf(navArgument(DetailId) { type = NavType.LongType })
-                ) { detailEntry ->
-                    when (destination) {
-                        DetailDestination.Event -> EventDetailScreen(
-                            authenticated = session != null,
-                            onEventSignIn = onEventSignIn,
-                            onSessionExpired = { id ->
-                                if (controller.currentBackStackEntry == detailEntry) onEventSessionExpired(id)
-                            },
-                            onBack = { controller.navigateUp() },
-                            onExplore = { controller.popBackStack(Tab.Explore.route, inclusive = false) },
-                            onAttendanceChanged = onAttendanceChanged,
-                            onVenueClick = openVenue,
-                            favorites = favorites,
-                            onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
-                        )
-                        DetailDestination.Venue -> VenueDetailScreen(
-                            onBack = { controller.navigateUp() },
-                            onEventClick = openEvent,
-                            favorites = favorites,
-                            onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
-                        )
+            NavHost(controller, Tab.Explore.route, modifier = Modifier.weight(1f).fillMaxSize()) {
+                composable(Tab.Explore.route) {
+                    ExploreScreen(
+                        onEventClick = openEvent,
+                        onVenueClick = openVenue,
+                        avatar = avatar,
+                        favorites = favorites,
+                        onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
+                    )
+                }
+                composable(Tab.Map.route) {
+                    MapScreen(onEventClick = openEvent, avatar = avatar, favoriteAction = { event ->
+                        val selected = event.id in favorites.ids
+                        FavoriteButton(selected, favorites.canChange(event.id)) {
+                            favoritesViewModel.changeFavorite(event, !selected, offerUndo = selected)
+                        }
+                    })
+                }
+                composable(Tab.Profile.route) {
+                    ProfileRoute(
+                        session, onRetryAccount, onSignIn, onSignOut, openEvent, onProfileSessionExpired,
+                        darkTheme, onToggleTheme
+                    )
+                }
+                composable(Tab.Favorites.route) {
+                    FavoritesScreen(
+                        state = favorites,
+                        onEventClick = openEvent,
+                        onRemove = { favoritesViewModel.changeFavorite(it, save = false, offerUndo = true) },
+                        onRetry = favoritesViewModel::retry,
+                        avatar = avatar,
+                        onExplore = { openTab(Tab.Explore) }
+                    )
+                }
+                DetailDestination.entries.forEach { destination ->
+                    composable(
+                        route = destination.pattern,
+                        arguments = listOf(navArgument(DetailId) { type = NavType.LongType })
+                    ) { detailEntry ->
+                        when (destination) {
+                            DetailDestination.Event -> EventDetailScreen(
+                                authenticated = session != null,
+                                onEventSignIn = onEventSignIn,
+                                onSessionExpired = { id ->
+                                    if (controller.currentBackStackEntry == detailEntry) onEventSessionExpired(id)
+                                },
+                                onBack = { controller.navigateUp() },
+                                onExplore = { controller.popBackStack(Tab.Explore.route, inclusive = false) },
+                                onAttendanceChanged = onAttendanceChanged,
+                                onVenueClick = openVenue,
+                                favorites = favorites,
+                                onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
+                            )
+                            DetailDestination.Venue -> VenueDetailScreen(
+                                onBack = { controller.navigateUp() },
+                                onEventClick = openEvent,
+                                favorites = favorites,
+                                onFavoriteChange = { event, save -> favoritesViewModel.changeFavorite(event, save, offerUndo = !save) }
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EventiaTabRail(
+    selectedTab: Tab,
+    onSelect: (Tab) -> Unit,
+    modifier: Modifier = Modifier,
+    screenPadding: PaddingValues = PaddingValues()
+) {
+    NavigationRail(
+        modifier = modifier.width(88.dp).zIndex(1f).drawWithCache {
+            val shadowWidth = 10.dp.toPx()
+            val ltr = layoutDirection == LayoutDirection.Ltr
+            val edge = if (ltr) size.width else 0f
+            val outerEdge = if (ltr) edge + shadowWidth else -shadowWidth
+            val shadow = Brush.horizontalGradient(
+                listOf(Color.Black.copy(alpha = 0.055f), Color.Transparent),
+                startX = edge,
+                endX = outerEdge
+            )
+            onDrawWithContent {
+                drawContent()
+                val top = screenPadding.calculateTopPadding().toPx()
+                val bottom = screenPadding.calculateBottomPadding().toPx()
+                drawRect(
+                    shadow,
+                    Offset(minOf(edge, outerEdge), -top),
+                    Size(shadowWidth, size.height + top + bottom)
+                )
+            }
+        },
+        windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    ) {
+        Tab.entries.forEach { tab ->
+            val selected = tab == selectedTab
+            NavigationRailItem(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                selected = selected,
+                onClick = { onSelect(tab) },
+                icon = {
+                    Icon(
+                        painterResource(if (selected) tab.filledIcon else tab.icon),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                label = { Text(stringResource(tab.title)) }
+            )
+        }
+    }
+}
+
+@Preview(widthDp = 740, heightDp = 360)
+@Composable
+private fun LandscapeTabRailPreview() {
+    EventiaTheme { EventiaTabRail(Tab.Explore, onSelect = {}) }
 }
 
 @Composable

@@ -2,21 +2,27 @@ package com.example.eventia
 
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.eventia.data.connectivity.AndroidCatalogConnectivity
+import com.example.eventia.data.local.ThemePreferences
 import com.example.eventia.ui.navigation.EventiaNavigation
 import com.example.eventia.ui.screens.session.LaunchSplash
 import com.example.eventia.ui.screens.session.SessionForm
@@ -25,21 +31,27 @@ import com.example.eventia.ui.screens.session.SessionUiState
 import com.example.eventia.ui.screens.session.SessionViewModel
 import com.example.eventia.ui.theme.EventiaTheme
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 private const val SplashDurationMillis = 1_000L
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var connectivity: AndroidCatalogConnectivity
+    @Inject lateinit var themePreferences: ThemePreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            EventiaTheme {
+            val preference by themePreferences.darkTheme.collectAsStateWithLifecycle(initialValue = null)
+            val darkTheme = preference ?: isSystemInDarkTheme()
+            val scope = rememberCoroutineScope()
+            EventiaTheme(darkTheme = darkTheme) {
                 Surface {
                     val session: SessionViewModel = hiltViewModel()
                     val navigationState = rememberSaveableStateHolder()
@@ -47,6 +59,13 @@ class MainActivity : ComponentActivity() {
                     var splashDeadline by rememberSaveable { mutableStateOf(0L) }
                     var splashFinished by rememberSaveable { mutableStateOf(false) }
                     var startupFinished by rememberSaveable { mutableStateOf(false) }
+                    val showingCatalog = startupFinished &&
+                        (state == SessionUiState.Guest || state is SessionUiState.Active)
+                    SideEffect {
+                        val bars = WindowCompat.getInsetsController(window, window.decorView)
+                        bars.isAppearanceLightNavigationBars = !darkTheme
+                        if (!showingCatalog) bars.isAppearanceLightStatusBars = !darkTheme
+                    }
                     if (!startupFinished) {
                         if (splashFinished) SessionStartup(false, session::retryStartup) else LaunchSplash()
                         LaunchedEffect(session) {
@@ -95,7 +114,17 @@ class MainActivity : ComponentActivity() {
                                     onEventReturnHandled = session::eventReturnHandled,
                                     onEventSignIn = session::requestEventSignIn,
                                     onEventSessionExpired = session::expireEventSession,
-                                    onAttendanceChanged = session::retryAccount
+                                    onAttendanceChanged = session::retryAccount,
+                                    darkTheme = darkTheme,
+                                    onToggleTheme = {
+                                        scope.launch {
+                                            try {
+                                                themePreferences.setDarkTheme(!darkTheme)
+                                            } catch (error: IOException) {
+                                                Log.w("Eventia", "Unable to save the theme preference", error)
+                                            }
+                                        }
+                                    }
                                 )
                             }
                         }

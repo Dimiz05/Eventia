@@ -1,5 +1,14 @@
 package com.example.eventia.ui.screens.profile
 
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -15,20 +24,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,13 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
@@ -86,6 +93,8 @@ import com.example.eventia.ui.components.EventArtwork
 import com.example.eventia.ui.components.LoadingCard
 import com.example.eventia.ui.components.LoadingScreen
 import com.example.eventia.ui.components.eventLocalDateTime
+import com.example.eventia.ui.screens.explore.useHorizontalCatalogLayout
+import com.example.eventia.ui.theme.Sage
 import com.example.eventia.ui.screens.explore.exploreColors
 import com.example.eventia.ui.screens.session.SessionUiState
 import com.example.eventia.ui.theme.EventiaTheme
@@ -98,10 +107,12 @@ internal fun ProfileRoute(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onEventClick: (Long) -> Unit,
-    onSessionExpired: () -> Unit
+    onSessionExpired: () -> Unit,
+    darkTheme: Boolean,
+    onToggleTheme: () -> Unit
 ) {
     if (session == null || session.signingOut) {
-        ProfileScreen(session, null, onRetryAccount, onSignIn, onSignOut, {}, onEventClick)
+        ProfileScreen(session, null, onRetryAccount, onSignIn, onSignOut, {}, onEventClick, darkTheme, onToggleTheme)
         return
     }
 
@@ -111,7 +122,10 @@ internal fun ProfileRoute(
     LaunchedEffect(state.sessionRejected) {
         if (state.sessionRejected) onSessionExpired()
     }
-    ProfileScreen(session, state, onRetryAccount, onSignIn, onSignOut, viewModel::refresh, onEventClick)
+    ProfileScreen(
+        session, state, onRetryAccount, onSignIn, onSignOut, viewModel::refresh, onEventClick,
+        darkTheme, onToggleTheme
+    )
 }
 
 @Composable
@@ -122,39 +136,63 @@ internal fun ProfileScreen(
     onSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onRetryAttendances: () -> Unit,
-    onEventClick: (Long) -> Unit
+    onEventClick: (Long) -> Unit,
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {}
 ) {
+    val horizontal = useHorizontalCatalogLayout()
+    val showCover = usePortraitProfileCover()
     var showUpcoming by rememberSaveable { mutableStateOf(true) }
     val groups = state?.attendances
     val events = if (showUpcoming) groups?.upcoming else groups?.past
     MaterialTheme(colorScheme = exploreColors()) {
         Surface(Modifier.fillMaxSize()) {
             Column {
-                ProfileStatusBar()
+                if (showCover) ProfileStatusBar()
                 if (session?.signingOut == true) {
-                    ProfileCover()
+                    if (showCover) ProfileCover() else ProfileHeading()
                     LoadingScreen(stringResource(R.string.auth_loading))
                 } else {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (horizontal) 2 else 1),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp)
                     ) {
-                        item { ProfileAccount(session, onRetryAccount, onSignIn, onSignOut) }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            ProfileAccount(session, onRetryAccount, onSignIn, onSignOut, showCover)
+                        }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.padding(start = 16.dp, top = 12.dp)) {
+                                FilledTonalIconButton(
+                                    onClick = onToggleTheme,
+                                    modifier = Modifier.size(48.dp),
+                                    shape = CircleShape
+                                ) {
+                                    Icon(
+                                        painterResource(if (darkTheme) R.drawable.ic_theme_moon else R.drawable.ic_theme_sun),
+                                        contentDescription = stringResource(
+                                            if (darkTheme) R.string.profile_switch_to_light else R.string.profile_switch_to_dark
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         if (state != null) {
-                            item {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
                                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp)) {
+                                    if (!showCover) HorizontalDivider(Modifier.padding(bottom = 14.dp))
                                     AttendanceTabs(groups, showUpcoming) { showUpcoming = it }
                                 }
                             }
                             if (state.loading && events.isNullOrEmpty()) {
-                                item {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
                                     Box(Modifier.padding(horizontal = 16.dp)) {
                                         LoadingCard(stringResource(R.string.profile_attendances_loading))
                                     }
                                 }
                             }
                             if (state.failed) {
-                                item {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
                                     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
                                             stringResource(R.string.profile_attendances_error),
@@ -168,7 +206,7 @@ internal fun ProfileScreen(
                             }
                             if (events != null) {
                                 if (events.isEmpty() && !state.loading && !state.failed) {
-                                    item {
+                                    item(span = { GridItemSpan(maxLineSpan) }) {
                                         val message = if (showUpcoming) R.string.profile_upcoming_empty
                                         else R.string.profile_past_empty
                                         Surface(Modifier.padding(horizontal = 16.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
@@ -182,7 +220,7 @@ internal fun ProfileScreen(
                                 }
                                 items(events, key = Event::id) { event ->
                                     Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-                                        AttendanceTicket(event, showUpcoming) { onEventClick(event.id) }
+                                        AttendanceTicket(event, showUpcoming, compact = horizontal) { onEventClick(event.id) }
                                     }
                                 }
                             }
@@ -194,14 +232,26 @@ internal fun ProfileScreen(
     }
 }
 
+@Composable
+private fun ProfileHeading() {
+    Text(
+        stringResource(R.string.tab_profile),
+        Modifier.padding(start = 18.dp, top = 12.dp, bottom = 12.dp).semantics { heading() },
+        style = MaterialTheme.typography.headlineMedium
+    )
+}
+
+@Composable
+internal fun usePortraitProfileCover(): Boolean =
+    LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+
 private val ProfileCoverHeight = 164.dp
 
 @Composable
 private fun ProfileStatusBar() {
-    val primary = MaterialTheme.colorScheme.primary
     Box(
         Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).drawWithCache {
-            val brush = profileGradient(primary, Offset.Zero, Offset(size.width, size.height + ProfileCoverHeight.toPx()))
+            val brush = profileGradient(Offset.Zero, Offset(size.width, size.height + ProfileCoverHeight.toPx()))
             onDrawBehind { drawRect(brush) }
         }
     )
@@ -209,13 +259,12 @@ private fun ProfileStatusBar() {
 
 @Composable
 private fun ProfileCover() {
-    val colors = MaterialTheme.colorScheme
     val statusHeight = WindowInsets.statusBars.getTop(LocalDensity.current)
     Box(
         Modifier.fillMaxWidth().heightIn(min = ProfileCoverHeight)
             .clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
             .drawWithCache {
-                val brush = profileGradient(colors.primary, Offset(0f, -statusHeight.toFloat()), Offset(size.width, size.height))
+                val brush = profileGradient(Offset(0f, -statusHeight.toFloat()), Offset(size.width, size.height))
                 onDrawBehind { drawRect(brush) }
             }
     ) {
@@ -223,20 +272,21 @@ private fun ProfileCover() {
             stringResource(R.string.tab_profile),
             Modifier.padding(start = 18.dp, top = 12.dp, bottom = 12.dp).semantics { heading() },
             style = MaterialTheme.typography.headlineMedium,
-            color = colors.onPrimary
+            color = Color.White
         )
     }
 }
 
-private fun profileGradient(primary: Color, start: Offset, end: Offset) =
-    Brush.linearGradient(listOf(Color(0xFF354824), primary, Color(0xFF758954)), start, end)
+private fun profileGradient(start: Offset, end: Offset) =
+    Brush.linearGradient(listOf(Color(0xFF354824), Sage, Color(0xFF758954)), start, end)
 
 @Composable
 private fun ProfileAccount(
     session: SessionUiState.Active?,
     onRetry: () -> Unit,
     onSignIn: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    showCover: Boolean
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -246,66 +296,75 @@ private fun ProfileAccount(
     val secondary = account?.email ?: if (session == null) stringResource(R.string.profile_guest_hint) else null
     val signOutLabel = stringResource(R.string.auth_sign_out)
     Column {
+        if (!showCover) ProfileHeading()
         Box {
-            ProfileCover()
-            Surface(
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp)
-                    .offset(y = 42.dp).size(64.dp),
-                shape = CircleShape,
-                color = colors.surface,
-                shadowElevation = 2.dp,
-                border = BorderStroke(4.dp, colors.surface)
-            ) {
-                if (session != null) {
-                    Image(
-                        painterResource(R.drawable.profile_avatar_duck), null,
-                        modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_profile_outline), null, Modifier.size(26.dp), tint = colors.primary)
+            Box {
+                if (showCover) ProfileCover()
+                Surface(
+                    modifier = if (showCover) {
+                        Modifier.align(Alignment.BottomStart).padding(start = 16.dp)
+                            .offset(y = 42.dp).size(64.dp)
+                    } else {
+                        Modifier.padding(start = 16.dp, top = 8.dp).size(64.dp)
+                    },
+                    shape = CircleShape,
+                    color = colors.surface,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(4.dp, colors.surface)
+                ) {
+                    if (session != null) {
+                        Image(
+                            painterResource(R.drawable.profile_avatar_duck), null,
+                            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_profile_outline), null, Modifier.size(26.dp), tint = colors.primary)
+                        }
                     }
                 }
             }
-        }
 
-        BoxWithConstraints(
-            Modifier.fillMaxWidth().heightIn(min = 64.dp)
-                .padding(start = 88.dp, end = 16.dp, top = 8.dp)
-        ) {
-            val measure = rememberTextMeasurer()
-            val identityWidth = maxOf(
-                measure.measure(name, typography.titleLarge, maxLines = 1).size.width,
-                secondary?.let { measure.measure(it, typography.bodyMedium, maxLines = 1).size.width } ?: 0
-            )
-            val buttonWidth = measure.measure(signOutLabel, typography.labelLarge, maxLines = 1).size.width
-            val inline = session != null && with(LocalDensity.current) {
-                identityWidth + buttonWidth + 64.dp.roundToPx() <= maxWidth.roundToPx()
-            }
-            val identity: @Composable () -> Unit = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name, style = typography.titleLarge)
-                    secondary?.let { Text(it, style = typography.bodyMedium, color = colors.onSurfaceVariant) }
+            BoxWithConstraints(
+                Modifier.fillMaxWidth()
+                    .padding(top = if (showCover) ProfileCoverHeight else 0.dp)
+                    .heightIn(min = 64.dp)
+                    .padding(start = 88.dp, end = 16.dp, top = 8.dp)
+            ) {
+                val measure = rememberTextMeasurer()
+                val identityWidth = maxOf(
+                    measure.measure(name, typography.titleLarge, maxLines = 1).size.width,
+                    secondary?.let { measure.measure(it, typography.bodyMedium, maxLines = 1).size.width } ?: 0
+                )
+                val buttonWidth = measure.measure(signOutLabel, typography.labelLarge, maxLines = 1).size.width
+                val inline = session != null && with(LocalDensity.current) {
+                    identityWidth + buttonWidth + 64.dp.roundToPx() <= maxWidth.roundToPx()
                 }
-            }
-            if (inline) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.weight(1f)) { identity() }
-                    ProfileSignOut(signOutLabel, onSignOut)
+                val identity: @Composable () -> Unit = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, style = typography.titleLarge)
+                        secondary?.let { Text(it, style = typography.bodyMedium, color = colors.onSurfaceVariant) }
+                    }
                 }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    identity()
-                    if (session == null) {
-                        Button(onClick = onSignIn, modifier = Modifier.align(Alignment.End)) {
-                            Text(stringResource(R.string.auth_sign_in))
+                if (inline) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.weight(1f)) { identity() }
+                        ProfileSignOut(signOutLabel, onSignOut)
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        identity()
+                        if (session == null) {
+                            Button(onClick = onSignIn, modifier = Modifier.align(Alignment.End)) {
+                                Text(stringResource(R.string.auth_sign_in))
+                            }
+                        } else {
+                            ProfileSignOut(signOutLabel, onSignOut, Modifier.align(Alignment.End))
                         }
-                    } else {
-                        ProfileSignOut(signOutLabel, onSignOut, Modifier.align(Alignment.End))
                     }
                 }
             }
@@ -385,7 +444,7 @@ private fun AttendanceTabs(groups: AttendanceGroups?, showUpcoming: Boolean, onS
 }
 
 @Composable
-private fun AttendanceTicket(event: Event, upcoming: Boolean, onOpen: () -> Unit) {
+private fun AttendanceTicket(event: Event, upcoming: Boolean, compact: Boolean, onOpen: () -> Unit) {
     val paper = MaterialTheme.colorScheme.surfaceContainerLow
     val ink = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
@@ -420,13 +479,14 @@ private fun AttendanceTicket(event: Event, upcoming: Boolean, onOpen: () -> Unit
         }.background(paper).clickable(onClick = onOpen)
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val landscapeHeight = maxWidth * (509f / 1645f)
+            val artworkHeight = maxWidth * (509f / 1645f)
+            val landscapeHeight = if (compact) artworkHeight.coerceAtMost(96.dp) else artworkHeight
             Box(Modifier.fillMaxWidth().heightIn(min = landscapeHeight)) {
                 Image(
                     painterResource(R.drawable.attendance_misty_mountains),
                     contentDescription = null,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(landscapeHeight),
-                    contentScale = ContentScale.Fit
+                    contentScale = if (compact) ContentScale.Crop else ContentScale.Fit
                 )
                 Row(
                     Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),

@@ -90,10 +90,11 @@ internal fun FestivalSessionForm(
     val artwork = painterResource(R.drawable.eventia_login_festival)
 
     BoxWithConstraints(Modifier.fillMaxSize().background(FestivalShade)) {
+        val sideBySide = maxWidth >= 480.dp && maxHeight < 480.dp
         // Keep the illustration and its anchors at their original size when the IME opens.
-        val sceneHeight = maxHeight.coerceAtLeast(650.dp)
+        val sceneHeight = if (sideBySide) maxHeight.coerceAtLeast(320.dp) else maxHeight.coerceAtLeast(650.dp)
         val viewportHeight = maxHeight
-        val formWidth = (maxWidth * 0.80f).coerceAtMost(410.dp)
+        val formWidth = (maxWidth * if (sideBySide) 0.42f else 0.80f).coerceAtMost(410.dp)
 
         Box(Modifier.fillMaxSize().imePadding().verticalScroll(scrollState)) {
             Box(Modifier.fillMaxWidth().heightIn(min = viewportHeight)) {
@@ -114,6 +115,11 @@ internal fun FestivalSessionForm(
                             1f to FestivalShade.copy(alpha = 0.38f),
                             endY = frame.height
                         )
+                        val formShade = Brush.horizontalGradient(
+                            0.35f to Color.Transparent,
+                            0.60f to FestivalShade.copy(alpha = 0.88f),
+                            1f to FestivalShade
+                        )
                         onDrawBehind {
                             clipRect(bottom = frame.height) {
                                 translate(left, top) { with(artwork) { draw(artSize) } }
@@ -126,13 +132,15 @@ internal fun FestivalSessionForm(
                                     }
                                 }
                             }
-                            drawRect(gradient)
+                            if (sideBySide) drawRect(formShade) else drawRect(gradient)
                         }
                     }
                 )
 
                 Column(
-                    Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing)
+                    Modifier.align(Alignment.TopStart)
+                        .fillMaxWidth(if (sideBySide) 0.5f else 1f)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(top = sceneHeight * 0.145f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -152,10 +160,11 @@ internal fun FestivalSessionForm(
                 }
 
                 Column(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .padding(top = viewportHeight * 0.22f)
+                    Modifier.align(if (sideBySide) Alignment.CenterEnd else Alignment.BottomCenter)
+                        .fillMaxWidth(if (sideBySide) 0.5f else 1f)
+                        .padding(top = if (sideBySide) 16.dp else viewportHeight * 0.22f)
                         .then(
-                            if (registering) {
+                            if (registering && !sideBySide) {
                                 Modifier.drawWithCache {
                                     val shade = Brush.verticalGradient(
                                         0f to Color.Transparent,

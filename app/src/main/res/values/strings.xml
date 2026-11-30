@@ -193,4 +193,6 @@
     <string name="favorite_saved">Evento guardado en Favoritos</string>
     <string name="attendance_confirmed">Inscripción confirmada. Puedes gestionarla en Perfil.</string>
     <string name="attendance_canceled">Inscripción cancelada.</string>
+    <string name="profile_switch_to_dark">Cambiar a modo oscuro</string>
+    <string name="profile_switch_to_light">Cambiar a modo claro</string>
 </resources>

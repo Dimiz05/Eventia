@@ -70,7 +70,7 @@ class ExploreCatalogLayoutTest {
     }
 
     @Test
-    fun quickFiltersAndExtraCategoriesUseRealIdentifiers() {
+    fun categoryChipsScrollAndUseRealIdentifiers() {
         showCatalog(height = 600, fontScale = 1f, width = 320)
         val filterRow = compose.onNode(
             hasScrollToIndexAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
@@ -82,9 +82,8 @@ class ExploreCatalogLayoutTest {
         assertTrue(foodChip.getUnclippedBoundsInRoot().right <= 320.dp)
         foodChip.performClick().assertIsSelected()
         filterRow.performScrollToIndex(3)
-        compose.onNodeWithText("Filtros").assertIsDisplayed().performClick()
-        compose.onNodeWithText(art.name).performClick()
-        compose.onNodeWithText("Filtros · Arte").assertIsSelected()
+        compose.onNodeWithText("Filtros").assertDoesNotExist()
+        compose.onNodeWithText(art.name).assertIsDisplayed().performClick().assertIsSelected()
         filterRow.performScrollToIndex(0)
         compose.onNodeWithText("Todos").performClick().assertIsSelected()
     }
